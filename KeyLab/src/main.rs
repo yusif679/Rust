@@ -1,4 +1,3 @@
-
 use serde::Serialize;
 use std::{collections::{BTreeMap, VecDeque}, sync::Mutex, time::Instant};
 
@@ -14,11 +13,16 @@ const GROUPS: &[&[&str]] = &[
 
 // Represents a validated keyboard key.
 struct Key(String);
+
+// TECHNIQUE 1: TryFrom / TryInto
+// Safely converts a String into a validated Key.
 impl TryFrom<String> for Key {
     type Error = String;
 
     // Check if the received key code is supported.
     fn try_from(code: String) -> Result<Self, Self::Error> {
+        // TECHNIQUE 2: Closures
+        // Anonymous functions used to search supported keys.
         if GROUPS.iter().flat_map(|row| row.iter().copied()).any(|k| k == code.as_str()) { Ok(Self(code)) }
         else { Err(format!("Unsupported key: {code}")) }
     }
@@ -40,6 +44,8 @@ struct KeyView { code: String, presses: u32, down: bool, hold_ms: u64 }
 #[derive(Serialize)]
 struct Snapshot { keys: Vec<KeyView>, total: u32, last: String, peak: usize, active: usize }
 
+// TECHNIQUE 3: Higher-Order Function (HOF)
+// Accepts another function as a parameter (predicate).
 // A reusable higher-order function for counting matching keys.
 fn count_keys<F: Fn(&KeyStats) -> bool>(session: &Session, predicate: F) -> usize {
     session.keys.values().filter(|key| predicate(key)).count()
@@ -49,12 +55,15 @@ impl Session {
     // Collect current keyboard statistics for the GUI.
     fn snapshot(&self) -> Snapshot {
         Snapshot {
+            // TECHNIQUE 2: Closures
+            // Transform stored key statistics into frontend data.
             keys: self.keys.iter().map(|(code, key)| KeyView {
                 code: code.clone(), presses: key.presses, down: key.started.is_some(),
                 hold_ms: key.hold_ms as u64,
             }).collect(),
             total: self.keys.values().map(|key| key.presses).sum(),
             last: self.last.clone(), peak: self.peak,
+            // TECHNIQUE 3: Higher-Order Function usage
             active: count_keys(self, |key| key.started.is_some()),
         }
     }
@@ -69,7 +78,12 @@ impl Session {
 // Handle keyboard press and release events from the frontend.
 #[tauri::command]
 fn key_event(state: tauri::State<'_, Mutex<Session>>, code: String, down: bool) -> Result<Snapshot, String> {
+    // TECHNIQUE 1: TryInto
+    // Converts the received String into a validated Key.
     let key: Key = code.try_into()?;
+
+    // TECHNIQUE 4: Error Handling
+    // Uses Result, map_err() and ? to propagate errors safely.
     let mut session = state.lock().map_err(|e| e.to_string())?;
     let stats = session.keys.entry(key.0.clone()).or_default();
     if down {
@@ -84,6 +98,7 @@ fn key_event(state: tauri::State<'_, Mutex<Session>>, code: String, down: bool) 
         stats.hold_ms = start.elapsed().as_millis();
     }
     // Update the maximum number of simultaneously held keys.
+    // TECHNIQUE 3: Higher-Order Function usage
     session.peak = session.peak.max(count_keys(&session, |key| key.started.is_some()));
     Ok(session.snapshot())
 }
@@ -91,6 +106,7 @@ fn key_event(state: tauri::State<'_, Mutex<Session>>, code: String, down: bool) 
 // Clear all statistics and start a new session.
 #[tauri::command]
 fn reset(state: tauri::State<'_, Mutex<Session>>) -> Result<Snapshot, String> {
+    // TECHNIQUE 4: Error Handling
     let mut session = state.lock().map_err(|e| e.to_string())?;
     *session = Session::default();
     Ok(session.snapshot())
@@ -99,6 +115,7 @@ fn reset(state: tauri::State<'_, Mutex<Session>>) -> Result<Snapshot, String> {
 // Release held keys when the application loses focus.
 #[tauri::command]
 fn release_all(state: tauri::State<'_, Mutex<Session>>) -> Result<Snapshot, String> {
+    // TECHNIQUE 4: Error Handling
     let mut session = state.lock().map_err(|e| e.to_string())?;
     session.release_all();
     Ok(session.snapshot())
@@ -111,6 +128,8 @@ fn export_report(state: tauri::State<'_, Mutex<Session>>, layout: Vec<String>) -
     let mut queue: VecDeque<_> = layout.into_iter().collect();
     let mut report = format!("KeyLab diagnostic report\nTotal presses: {}\nPeak simultaneous keys: {}\n\n", session.snapshot().total, session.peak);
 
+    // TECHNIQUE 5: While Let
+    // Processes elements until the queue becomes empty.
     // Process each key in the selected keyboard layout.
     while let Some(code) = queue.pop_front() {
         if let Some(key) = session.keys.get(&code) {
@@ -119,6 +138,8 @@ fn export_report(state: tauri::State<'_, Mutex<Session>>, layout: Vec<String>) -
     }
 
     // Save the report in the project working directory.
+    // TECHNIQUE 4: Error Handling
+    // Handles directory access and file-writing errors.
     let path = std::env::current_dir().map_err(|e| e.to_string())?.join("keylab-report.txt");
     std::fs::write(&path, report).map_err(|e| e.to_string())?;
     Ok(path.display().to_string())
