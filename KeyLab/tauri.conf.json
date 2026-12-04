@@ -1,0 +1,8 @@
+{
+  "productName": "KeyLab",
+  "version": "0.1.0",
+  "identifier": "com.keylab.desktop",
+  "build": { "frontendDist": "ui" },
+  "app": { "withGlobalTauri": true, "windows": [{ "title": "KeyLab", "width": 1200, "height": 800, "minWidth": 850, "minHeight": 650 }] },
+  "bundle": { "active": false }
+}
